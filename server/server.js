@@ -6,7 +6,8 @@ const app = express()
 const PORT = process.env.PORT || 3000
 
 app.use(cors())
-app.use(express.json())
+// Veći limit za prijenos logotipa projekta (base64 -> sprema se kao MEDIUMBLOB u MySQL)
+app.use(express.json({ limit: '10mb' }))
 
 // Rute REST API-ja
 app.use('/api/auth', require('./routes/authRoutes'))

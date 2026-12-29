@@ -37,9 +37,10 @@ h6 {
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
 }
 
-// Šira kartica za tablice s više stupaca
+// Šira kartica za tablice s više stupaca (bez horizontalnog skrolanja)
 .kartica.kartica-siroka {
-  max-width: 1240px;
+  max-width: 1380px;
+  padding: 28px 24px;
 }
 
 // Dijalozi s obrascima

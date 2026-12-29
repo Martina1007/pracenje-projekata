@@ -8,12 +8,20 @@
     </div>
 
     <!-- Zaglavlje izvještaja -->
-    <div class="row items-start justify-between q-mb-sm">
-      <div>
-        <div class="text-overline text-primary">{{ projekt.tip }}</div>
-        <h4 class="q-my-xs">{{ projekt.naziv }}</h4>
-        <div v-if="projekt.sifra" class="text-subtitle2 text-grey-7">
-          {{ $t('projekti.sifra') }}: {{ projekt.sifra }}
+    <div class="row items-start justify-between q-mb-sm no-wrap q-gutter-x-md">
+      <div class="row items-center no-wrap q-gutter-x-md col">
+        <q-avatar v-if="projekt.imaLogo" rounded size="64px" class="logo-ispis">
+          <img
+            :src="`${adresaServera()}/api/projekt/${projekt.id}/logo?v=${encodeURIComponent(projekt.datumZadnjePromjene || '')}`"
+            :alt="projekt.naziv"
+          />
+        </q-avatar>
+        <div>
+          <div class="text-overline text-primary">{{ projekt.tip }}</div>
+          <h4 class="q-my-xs">{{ projekt.naziv }}</h4>
+          <div v-if="projekt.sifra" class="text-subtitle2 text-grey-7">
+            {{ $t('projekti.sifra') }}: {{ projekt.sifra }}
+          </div>
         </div>
       </div>
       <q-badge
@@ -81,7 +89,7 @@ import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useQuasar } from 'quasar'
 import { useI18n } from 'vue-i18n'
-import { api, porukaGreske } from '@/boot/axios'
+import { api, adresaServera, porukaGreske } from '@/boot/axios'
 import { formatEuro, formatDatum, bojaStatusaProjekta } from '@/utils/format'
 
 const props = defineProps({
@@ -113,3 +121,15 @@ function ispisi() {
   window.print()
 }
 </script>
+
+<style scoped>
+.logo-ispis {
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  background: #fff;
+  flex-shrink: 0;
+}
+
+.logo-ispis img {
+  object-fit: contain;
+}
+</style>

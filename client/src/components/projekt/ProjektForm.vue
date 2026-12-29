@@ -203,6 +203,38 @@
               :input-style="{ minHeight: '4em' }"
             />
           </div>
+
+          <!-- Logo projekta (opcionalno) -->
+          <div class="col-12">
+            <div class="row items-center q-col-gutter-sm">
+              <div v-if="prikazLoga" class="col-auto">
+                <q-avatar rounded size="54px" class="logo-preview">
+                  <img :src="prikazLoga" :alt="$t('projekti.logo')" />
+                </q-avatar>
+              </div>
+              <div class="col">
+                <q-file
+                  v-model="logoDatoteka"
+                  :label="$t('projekti.logo')"
+                  :hint="$t('projekti.logoUputa')"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  outlined
+                  dense
+                  clearable
+                  @update:model-value="ucitajLogoDatoteku"
+                >
+                  <template #prepend>
+                    <q-icon name="image" />
+                  </template>
+                </q-file>
+              </div>
+              <div v-if="prikazLoga" class="col-auto">
+                <q-btn flat round dense icon="delete_outline" color="negative" @click="ukloniLogo">
+                  <q-tooltip>{{ $t('projekti.ukloniLogo') }}</q-tooltip>
+                </q-btn>
+              </div>
+            </div>
+          </div>
         </q-card-section>
 
         <q-card-actions align="right" class="q-px-md q-pb-md">
@@ -242,7 +274,7 @@
 import { ref, reactive, computed, watch } from 'vue'
 import { useQuasar } from 'quasar'
 import { useI18n } from 'vue-i18n'
-import { api, porukaGreske } from '@/boot/axios'
+import { api, adresaServera, porukaGreske } from '@/boot/axios'
 import OznakaBrowse from '@/components/oznaka/OznakaBrowse.vue'
 import PartnerBrowse from '@/components/partner/PartnerBrowse.vue'
 
@@ -278,6 +310,47 @@ const filtriraniPartneri = ref([])
 
 const prikaziOznake = ref(false)
 const prikaziPartnere = ref(false)
+
+// ----- Logo projekta (sprema se kao MEDIUMBLOB u MySQL) -----
+const logoDatoteka = ref(null)
+const postojeciLogoUrl = ref('')
+const noviLogoBase64 = ref(null)
+const ukloniPostojeciLogo = ref(false)
+
+const prikazLoga = computed(() => {
+  if (noviLogoBase64.value) return noviLogoBase64.value
+  if (postojeciLogoUrl.value && !ukloniPostojeciLogo.value) {
+    return postojeciLogoUrl.value
+  }
+  return ''
+})
+
+function ucitajLogoDatoteku(file) {
+  if (!file) {
+    noviLogoBase64.value = null
+    return
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    $q.notify({ type: 'warning', message: t('projekti.logoPrevelik') })
+    logoDatoteka.value = null
+    noviLogoBase64.value = null
+    return
+  }
+  const citac = new FileReader()
+  citac.onload = () => {
+    noviLogoBase64.value = citac.result
+    ukloniPostojeciLogo.value = false
+  }
+  citac.readAsDataURL(file)
+}
+
+function ukloniLogo() {
+  logoDatoteka.value = null
+  noviLogoBase64.value = null
+  if (postojeciLogoUrl.value) {
+    ukloniPostojeciLogo.value = true
+  }
+}
 
 const opcijeStatusa = computed(() =>
   ['prijavljen', 'u_provedbi', 'zavrsen'].map((s) => ({
@@ -321,6 +394,12 @@ watch(prikazi, (otvoren) => {
     forma.oznake = [...(props.zapis?.oznake ?? [])]
     forma.partneri = [...(props.zapis?.partneri ?? [])]
     forma.opis = props.zapis?.opis ?? ''
+    logoDatoteka.value = null
+    postojeciLogoUrl.value = props.zapis?.imaLogo
+      ? `${adresaServera()}/api/projekt/${props.zapis.id}/logo?v=${encodeURIComponent(props.zapis.datumZadnjePromjene || '')}`
+      : ''
+    noviLogoBase64.value = null
+    ukloniPostojeciLogo.value = false
     readPopisi()
   }
 })
@@ -382,11 +461,20 @@ function podaci() {
 async function spremi() {
   spremanje.value = true
   try {
-    if (forma.id) {
-      await api.put(`/projekt/${forma.id}`, podaci())
+    let idProjekta = forma.id
+    if (idProjekta) {
+      await api.put(`/projekt/${idProjekta}`, podaci())
     } else {
-      await api.post('/projekt', podaci())
+      const odgovor = await api.post('/projekt', podaci())
+      idProjekta = odgovor.data.id
     }
+
+    if (noviLogoBase64.value) {
+      await api.post(`/projekt/${idProjekta}/logo`, { slika: noviLogoBase64.value })
+    } else if (ukloniPostojeciLogo.value && forma.id) {
+      await api.delete(`/projekt/${idProjekta}/logo`)
+    }
+
     prikazi.value = false
     $q.notify({ type: 'positive', message: t('katalog.spremljeno') })
     emit('spremljeno')
@@ -397,3 +485,14 @@ async function spremi() {
   }
 }
 </script>
+
+<style scoped>
+.logo-preview {
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  background: #fff;
+}
+
+.logo-preview img {
+  object-fit: contain;
+}
+</style>

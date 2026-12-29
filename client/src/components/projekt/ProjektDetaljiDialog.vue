@@ -2,12 +2,24 @@
   <!-- Dijalog za prikaz detalja EU projekta (dostupan i gostima za osnovni pregled) -->
   <q-dialog v-if="projekt" v-model="prikazi">
     <q-card class="dijalog dijalog-sirok">
-      <q-card-section class="row items-start no-wrap">
+      <q-card-section class="row items-start no-wrap q-gutter-x-md">
+        <q-avatar v-if="projekt.imaLogo" rounded size="58px" class="logo-detalji">
+          <img
+            :src="`${adresaServera()}/api/projekt/${projekt.id}/logo?v=${encodeURIComponent(projekt.datumZadnjePromjene || '')}`"
+            :alt="projekt.naziv"
+          />
+        </q-avatar>
         <div class="col">
           <div class="text-overline text-primary">{{ projekt.tip }}</div>
           <div class="text-h6">{{ projekt.naziv }}</div>
-          <div v-if="projekt.sifra" class="text-caption text-grey-7">
-            {{ $t('projekti.sifra') }}: {{ projekt.sifra }}
+          <div v-if="projekt.sifra || projekt.voditelj" class="text-caption text-grey-7">
+            <template v-if="projekt.sifra"
+              >{{ $t('projekti.sifra') }}: {{ projekt.sifra }}</template
+            >
+            <template v-if="projekt.sifra && projekt.voditelj"> · </template>
+            <template v-if="projekt.voditelj">
+              {{ $t('projekti.voditelj') }}: {{ projekt.voditelj }}
+            </template>
           </div>
         </div>
         <q-badge
@@ -99,6 +111,7 @@
 
 <script setup>
 import { useRouter } from 'vue-router'
+import { adresaServera } from '@/boot/axios'
 import { prijavljen } from '@/stores/auth'
 import { formatEuro, formatDatum, bojaStatusaProjekta } from '@/utils/format'
 
@@ -116,3 +129,15 @@ function idiNaAktivnosti() {
   })
 }
 </script>
+
+<style scoped>
+.logo-detalji {
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  background: #fff;
+  flex-shrink: 0;
+}
+
+.logo-detalji img {
+  object-fit: contain;
+}
+</style>

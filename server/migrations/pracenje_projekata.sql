@@ -28,6 +28,7 @@ SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
 
 -- Brisanje postojećih tablica (od djece prema roditeljima)
+DROP TABLE IF EXISTS istaknuti_projekt;
 DROP TABLE IF EXISTS zadatak;
 DROP TABLE IF EXISTS aktivnost;
 DROP TABLE IF EXISTS projekt_partner;
@@ -107,6 +108,8 @@ CREATE TABLE projekt (
     stopaSufinanciranja  INT                                       NOT NULL DEFAULT 85     COMMENT 'Postotak EU sufinanciranja (0 - 100%)',
     status               ENUM('prijavljen', 'u_provedbi', 'zavrsen') NOT NULL DEFAULT 'prijavljen'
                                                                                            COMMENT 'Trenutni status EU projekta',
+    logo                 MEDIUMBLOB                                NULL                    COMMENT 'Binarni sadržaj logotipa projekta (BLOB)',
+    logoTip              VARCHAR(50)                               NULL                    COMMENT 'MIME tip logotipa (npr. image/png, image/jpeg)',
     datumZadnjePromjene  DATETIME                                  NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
                                                                                            COMMENT 'Datum i vrijeme zadnje izmjene zapisa',
     PRIMARY KEY (id),
@@ -131,6 +134,20 @@ CREATE TABLE projekt_oznaka (
         ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_croatian_ci
 COMMENT='Poveznica projekata i njihovih tematskih oznaka';
+
+-- ==============================================================================
+-- 6b. ISTAKNUTI_PROJEKT (M:N - korisnik označava prioritetne projekte zvjezdicom)
+-- ==============================================================================
+CREATE TABLE istaknuti_projekt (
+    idUser      INT NOT NULL COMMENT 'Vanjski ključ - korisnik (user.id)',
+    idProjekta  INT NOT NULL COMMENT 'Vanjski ključ - projekt (projekt.id)',
+    PRIMARY KEY (idUser, idProjekta),
+    CONSTRAINT fk_ip_user FOREIGN KEY (idUser) REFERENCES user (id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_ip_projekt FOREIGN KEY (idProjekta) REFERENCES projekt (id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_croatian_ci
+COMMENT='Istaknuti (prioritetni) projekti koje pojedini korisnik označava zvjezdicom';
 
 -- ==============================================================================
 -- 7. PROJEKT_PARTNER (M:N agregacija projekt - partner)

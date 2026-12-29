@@ -7,7 +7,7 @@ const db = require('../db')
 
 // Zajednički dio upita za popis i broj projekata (podržava backend pretraživanje i filtriranje)
 function upitPremaFiltru(user, filteri = {}) {
-  const { trazi, status, idTip, samoMoji } = filteri
+  const { trazi, status, idTip, samoMoji, samoIstaknuti } = filteri
   const upit = db('projekt as p')
     .join('tip_projekta as t', 't.id', 'p.idTip')
     .join('user as u', 'u.id', 'p.idUser')
@@ -17,6 +17,16 @@ function upitPremaFiltru(user, filteri = {}) {
     upit.where('p.idUser', user.id)
   } else if (user && user.uloga === 'admin' && samoMoji) {
     upit.where('p.idUser', user.id)
+  }
+
+  // Filtriranje samo istaknutih projekata prijavljenog korisnika
+  if (user && samoIstaknuti) {
+    upit.whereExists(function () {
+      this.select(1)
+        .from('istaknuti_projekt as ip')
+        .whereRaw('ip.idProjekta = p.id')
+        .andWhere('ip.idUser', user.id)
+    })
   }
 
   // Filtriranje po statusu
@@ -75,6 +85,7 @@ async function read(user, filteri = {}, poredak = {}) {
     'p.rokZavrsetka',
     'p.stopaSufinanciranja',
     'p.status',
+    db.raw('(p.logo IS NOT NULL) AS imaLogo'),
     'p.datumZadnjePromjene',
     'u.username as voditelj',
   )
@@ -95,8 +106,8 @@ async function read(user, filteri = {}, poredak = {}) {
 
   const idevi = projekti.map((p) => p.id)
 
-  // Oznake, partneri, budžeti aktivnosti i statistika zadataka - u paralelnim skupnim upitima
-  const [oznake, partneri, sumAktivnosti, sumZadaci] = await Promise.all([
+  // Oznake, partneri, budžeti aktivnosti, statistika zadataka i istaknuti projekti - u paralelnim skupnim upitima
+  const [oznake, partneri, sumAktivnosti, sumZadaci, istaknutiRedovi] = await Promise.all([
     db('projekt_oznaka as po')
       .join('oznaka as o', 'o.id', 'po.idOznaka')
       .whereIn('po.idProjekta', idevi)
@@ -125,10 +136,17 @@ async function read(user, filteri = {}, poredak = {}) {
         db.raw('COUNT(z.id) AS brojZadataka'),
         db.raw('COALESCE(SUM(CASE WHEN z.dovrsen = 1 THEN 1 ELSE 0 END), 0) AS brojDovrsenih'),
       ),
+    jePrijavljen
+      ? db('istaknuti_projekt')
+          .where('idUser', user.id)
+          .whereIn('idProjekta', idevi)
+          .pluck('idProjekta')
+      : Promise.resolve([]),
   ])
 
   const mapaAktivnosti = new Map(sumAktivnosti.map((a) => [a.idProjekta, a]))
   const mapaZadataka = new Map(sumZadaci.map((z) => [z.idProjekta, z]))
+  const skupIstaknutih = new Set(istaknutiRedovi)
 
   return projekti.map((p) => {
     const akt = mapaAktivnosti.get(p.id)
@@ -153,6 +171,9 @@ async function read(user, filteri = {}, poredak = {}) {
         rokZavrsetka: p.rokZavrsetka,
         stopaSufinanciranja: p.stopaSufinanciranja,
         status: p.status,
+        imaLogo: Boolean(p.imaLogo),
+        datumZadnjePromjene: p.datumZadnjePromjene,
+        voditelj: p.voditelj,
         ukupniBudzet: Number(akt?.ukupniBudzet ?? 0),
         brojAktivnosti: Number(akt?.brojAktivnosti ?? 0),
         oznake: projektOznake,
@@ -162,8 +183,9 @@ async function read(user, filteri = {}, poredak = {}) {
 
     return {
       ...p,
-      // Voditelja prikazujemo adminu (i kod pregleda tuđih projekata)
-      voditelj: jeAdmin ? p.voditelj : undefined,
+      imaLogo: Boolean(p.imaLogo),
+      voditelj: p.voditelj,
+      istaknuti: skupIstaknutih.has(p.id),
       brojAktivnosti: Number(akt?.brojAktivnosti ?? 0),
       ukupniBudzet: Number(akt?.ukupniBudzet ?? 0),
       ukupnoUtroseno: Number(akt?.ukupnoUtroseno ?? 0),
@@ -187,9 +209,14 @@ async function readJedan(id, user) {
   return projekt
 }
 
-// Osnovni podaci projekta za middleware provjeru vlasništva
+// Osnovni podaci projekta za middleware provjeru vlasništva (bez učitavanja BLOB-a)
 async function dohvatiOsnovno(id) {
   return db('projekt').where('id', id).first('id', 'idUser', 'naziv', 'sifra', 'status')
+}
+
+// Dohvat binarnog logotipa projekta iz baze (MEDIUMBLOB + MIME tip)
+async function dohvatiLogo(id) {
+  return db('projekt').where('id', id).first('logo', 'logoTip')
 }
 
 // Sažeta statistika za Početnu stranicu (nadzornu ploču)
@@ -300,7 +327,20 @@ async function update(id, user, podaci, oznake, partneri) {
   })
 }
 
-// Brisanje projekta (ON DELETE CASCADE briše aktivnosti, zadatke, oznake i partnere)
+// Spremanje ili uklanjanje binarnog logotipa u bazi (user smije samo svoj projekt; admin bilo koji)
+async function spremiLogo(id, user, buffer, mimeTip) {
+  const upit = db('projekt').where('id', id)
+  if (user.uloga !== 'admin') {
+    upit.where('idUser', user.id)
+  }
+  return upit.update({
+    logo: buffer,
+    logoTip: mimeTip,
+    datumZadnjePromjene: db.fn.now(),
+  })
+}
+
+// Brisanje projekta (ON DELETE CASCADE briše aktivnosti, zadatke, oznake, partnere i istaknute)
 async function remove(id, user) {
   const upit = db('projekt').where('id', id)
   if (user.uloga !== 'admin') {
@@ -314,8 +354,10 @@ module.exports = {
   broj,
   readJedan,
   dohvatiOsnovno,
+  dohvatiLogo,
   statistika,
   create,
   update,
+  spremiLogo,
   remove,
 }

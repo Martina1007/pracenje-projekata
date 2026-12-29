@@ -6,6 +6,7 @@ const express = require('express')
 const Projekt = require('../models/projektModel')
 const Aktivnost = require('../models/aktivnostModel')
 const Zadatak = require('../models/zadatakModel')
+const Istaknuti = require('../models/istaknutiModel')
 const { provjeriToken, procitajToken } = require('../middleware/auth')
 const { obradiGreskuBaze } = require('../utils/greskeBaze')
 
@@ -79,6 +80,7 @@ router.get('/', procitajToken, async (req, res) => {
     status,
     idTip,
     samoMoji: req.query.samoMoji === 'true',
+    samoIstaknuti: req.query.samoIstaknuti === 'true',
   }
   const poredak = {
     sortBy: req.query.sortBy,
@@ -94,6 +96,21 @@ router.get('/', procitajToken, async (req, res) => {
       Projekt.broj(user, filteri),
     ])
     res.json({ rows, rowsNumber })
+  } catch (err) {
+    obradiGreskuBaze(err, res)
+  }
+})
+
+// GET /api/projekt/:id/logo - binarna slika logotipa iz MySQL baze (MEDIUMBLOB)
+router.get('/:id/logo', async (req, res) => {
+  try {
+    const red = await Projekt.dohvatiLogo(req.params.id)
+    if (!red || !red.logo) {
+      return res.status(404).end()
+    }
+    res.set('Content-Type', red.logoTip || 'image/png')
+    res.set('Cache-Control', 'public, max-age=300')
+    res.send(red.logo)
   } catch (err) {
     obradiGreskuBaze(err, res)
   }
@@ -154,6 +171,67 @@ router.put('/:id', async (req, res) => {
       return res.status(404).json({ greska: 'greske.nePostoji' })
     }
     res.json({ id: Number(req.params.id) })
+  } catch (err) {
+    obradiGreskuBaze(err, res)
+  }
+})
+
+// POST /api/projekt/:id/istaknuti - označavanje projekta zvjezdicom (obrati pažnju)
+router.post('/:id/istaknuti', async (req, res) => {
+  try {
+    const projekt = await Projekt.dohvatiOsnovno(req.params.id)
+    if (!projekt || (req.user.uloga !== 'admin' && projekt.idUser !== req.user.id)) {
+      return res.status(404).json({ greska: 'greske.nePostoji' })
+    }
+    await Istaknuti.create(req.user.id, projekt.id)
+    res.status(204).end()
+  } catch (err) {
+    obradiGreskuBaze(err, res)
+  }
+})
+
+// DELETE /api/projekt/:id/istaknuti - uklanjanje zvjezdice
+router.delete('/:id/istaknuti', async (req, res) => {
+  try {
+    await Istaknuti.remove(req.user.id, Number(req.params.id))
+    res.status(204).end()
+  } catch (err) {
+    obradiGreskuBaze(err, res)
+  }
+})
+
+// POST /api/projekt/:id/logo - prijenos logotipa projekta u MySQL (MEDIUMBLOB)
+router.post('/:id/logo', async (req, res) => {
+  const { slika } = req.body
+  const vrsta = (slika || '').match(/^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,/i)
+  if (!vrsta) {
+    return res.status(400).json({ greska: 'greske.neispravanUnos' })
+  }
+  const mimeTip = vrsta[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : vrsta[1].toLowerCase()
+  const buffer = Buffer.from(slika.split(',')[1], 'base64')
+  if (buffer.length > 5 * 1024 * 1024) {
+    return res.status(400).json({ greska: 'projekti.logoPrevelik' })
+  }
+
+  try {
+    const broj = await Projekt.spremiLogo(req.params.id, req.user, buffer, mimeTip)
+    if (broj === 0) {
+      return res.status(404).json({ greska: 'greske.nePostoji' })
+    }
+    res.json({ imaLogo: true })
+  } catch (err) {
+    obradiGreskuBaze(err, res)
+  }
+})
+
+// DELETE /api/projekt/:id/logo - uklanjanje logotipa projekta iz baze
+router.delete('/:id/logo', async (req, res) => {
+  try {
+    const broj = await Projekt.spremiLogo(req.params.id, req.user, null, null)
+    if (broj === 0) {
+      return res.status(404).json({ greska: 'greske.nePostoji' })
+    }
+    res.status(204).end()
   } catch (err) {
     obradiGreskuBaze(err, res)
   }
